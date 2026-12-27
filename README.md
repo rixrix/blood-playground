@@ -4,6 +4,8 @@ Small programs and proofs of concept in [Blood](https://github.com/anomalyco/blo
 
 These are experiments. Blood is an early pre-alpha and its cryptography is unaudited, so don't use anything here in production or with real secrets.
 
+We use [AgenticFlowX](https://agenticflowx.github.io/), our own workflow for building with coding agents, with [AI coding assistance](AI-DECLARATION.md) from [Anthropic’s Claude Code](https://claude.com/product/claude-code).
+
 ## Samples
 
 | Sample | What it shows | Status |
