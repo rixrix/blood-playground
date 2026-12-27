@@ -1,0 +1,41 @@
+namespace kdbx
+
+/// `kdbx FILE`: lists a vault. The password comes from standard input, and protected values
+/// stay hidden.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: kdbx FILE  (password on standard input)")
+        return 2
+    }
+    try {
+        let file = std.sys.Fs.read(args[0])?
+        let typed = std.sys.Stdio.read_all_bytes(4096)?
+        defer std.bytes.Bytes.zeroize(mut typed)
+        let n = typed.len()
+        if n > 0 && typed.view_of()[n - 1] == '\n' { n -= 1 }
+        let vault = try { open(file, typed.view_of()[0..n])? } catch {
+            e => {
+                std.sys.Stdio.eprintln("kdbx: cannot open the vault: $e")
+                return 1
+            },
+        }
+        let n = vault.entries.len()
+        let noun = if n == 1 { "entry" } else { "entries" }
+        std.sys.Stdio.write_out("KDBX 4.${vault.minor}, $n $noun\n")?
+        for e in vault.entries {
+            std.sys.Stdio.write_out("\n${e.group}/${e.value("Title")}  (${e.history} older)\n")?
+            for f in e.fields {
+                if f.key == "Title" || f.value == "" { continue }
+                let shown = if f.protected { "********" } else { f.value.clone() }
+                std.sys.Stdio.write_out("  ${f.key}: $shown\n")?
+            }
+        }
+        0
+    } catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("kdbx: input or output failed: $path")
+            1
+        },
+    }
+}

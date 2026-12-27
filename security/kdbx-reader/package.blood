@@ -1,0 +1,6 @@
+Package {
+    name: "kdbx"
+    version: "0.1.0"
+    entry: "kdbx.main"
+    deps: [Dep { name: "xml", source: .Blood }]
+}
