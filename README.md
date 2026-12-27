@@ -10,7 +10,7 @@ We use [AgenticFlowX](https://agenticflowx.github.io/), our own workflow for bui
 
 | Sample | What it shows | Status |
 |---|---|---|
-| [`security/kdbx-reader`](security/kdbx-reader/) | Opens an encrypted password vault (KDBX, the KeePass format) and lists its entries. Uses Argon2, HMAC, ChaCha20, gzip and XML | Works with Blood 0.0.25. [AES vaults](https://github.com/rixrix/blood-playground/tree/feat/aes-vaults/security/kdbx-reader) need a change to Blood |
+| [`security/kdbx-reader`](security/kdbx-reader/) | Opens an encrypted password vault (KDBX, the KeePass format) and lists its entries. Uses Argon2, HMAC, AES, ChaCha20, gzip and XML | Needs [a small change to Blood](https://github.com/rixrix/blood/pull/1). [The ChaCha20-only version](https://github.com/rixrix/blood-playground/tree/8e87cf6145c3b11174700608a796d16d748db6b5/security/kdbx-reader) runs on Blood 0.0.25 |
 
 [`docs/`](docs/) has the specs and design notes behind them.
 
@@ -18,15 +18,13 @@ Samples are grouped by topic. `security/` is for password vaults, encryption and
 
 ## Run a sample
 
-[Install Blood](https://github.com/anomalyco/blood#get-started), then:
+[Install Blood](https://github.com/anomalyco/blood#get-started) and clone this repository:
 
 ```sh
 git clone https://github.com/rixrix/blood-playground.git
-cd blood-playground/security/kdbx-reader
-blood test
 ```
 
-Each sample is a separate Blood package. Its README covers how to run it and what it can't do.
+Each sample is a separate Blood package. Follow its README, which covers any extra setup, how to run it and what it can't do.
 
 ## Add a sample
 
@@ -36,7 +34,7 @@ Each sample is a separate Blood package. Its README covers how to run it and wha
 4. If it's more than a quick experiment, add a short AgenticFlowX sprint spec in `docs/specs/my-sample/` and link it from [`docs/`](docs/).
 5. Add a row to the table above.
 
-Use made-up data only. If a sample needs a change to Blood itself, put it on a branch and say so in its README.
+Use made-up data only. If a sample needs a change to Blood itself, say so in its README and the table above, with the setup steps.
 
 ## License
 

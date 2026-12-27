@@ -5,7 +5,7 @@ status: Draft
 owner: "@richard-sentino"
 version: "1.0"
 created_at: "2026-12-27T12:47:34.000Z"
-updated_at: "2026-12-27T12:58:48.000Z"
+updated_at: "2026-12-27T13:05:36.000Z"
 tags: ["kdbx-reader", "sprint"]
 approval:
   spec: Draft
@@ -66,7 +66,7 @@ Is Blood's standard library ready for a real security format? Reading a KDBX pas
 | --- | --- | --- |
 | [NFR-1] | Correctness | Every field matches KeePassXC's own export |
 | [NFR-2] | Untrusted input | Check integrity before decrypting. Cap key-derivation work and unpacked size |
-| [NFR-3] | Portability | Blood only, no FFI. `main` runs on a released Blood |
+| [NFR-3] | Portability | Blood only, no FFI. Runs on a released Blood once it has AES block decryption |
 | [NFR-4] | Test data | Synthetic vaults with public passwords only |
 
 ### Acceptance Criteria
@@ -80,10 +80,10 @@ Is Blood's standard library ready for a real security format? Reading a KDBX pas
 | [x] | Unsupported ciphers and versions are named | [FR-4] | Test `names what it cannot read` |
 | [x] | Excessive key-derivation work or unpacked size is refused | [NFR-2] | Tests `caps KDF work before doing it`, `caps the unpacked size` |
 | [x] | The command line hides protected values | [FR-5] | Output in the README |
-| [x] | AES vaults open with Argon2id and with AES-KDF | [FR-3] | `feat/aes-vaults` branch: tests `opens an AES vault with Argon2id`, `opens an AES vault with AES-KDF`, `opens a vault made with KeePassXC` |
-| [x] | Changed AES vaults and excessive AES-KDF rounds are refused | [FR-3] [NFR-2] | `feat/aes-vaults` branch: tests `refuses a changed AES vault`, `caps AES-KDF rounds before doing them` |
-| [x] | 12 vaults, 50 entries and 292 fields match KeePassXC's export | [NFR-1] | Compared on the `feat/aes-vaults` branch with KeePassXC 2.8.0 |
-| [ ] | AES vaults open on a released Blood | [FR-3] [NFR-3] | Waiting for AES block decryption in Blood |
+| [x] | AES vaults open with Argon2id and with AES-KDF | [FR-3] | Tests `opens an AES vault with Argon2id`, `opens an AES vault with AES-KDF`, `opens a vault made with KeePassXC` |
+| [x] | Changed AES vaults and excessive AES-KDF rounds are refused | [FR-3] [NFR-2] | Tests `refuses a changed AES vault`, `caps AES-KDF rounds before doing them` |
+| [x] | 12 vaults, 50 entries and 292 fields match KeePassXC's export | [NFR-1] | Compared with KeePassXC 2.8.0 |
+| [ ] | AES vaults open on a released Blood | [FR-3] [NFR-3] | Waiting for [Blood #8926](https://github.com/anomalyco/blood/issues/8926) |
 
 ### Non-Goals (Out of Scope)
 
@@ -95,7 +95,7 @@ Is Blood's standard library ready for a real security format? Reading a KDBX pas
 
 | # | Question | Status | Blocking | Resolution |
 | --- | --- | --- | --- | --- |
-| 1 | Will Blood add AES block decryption? | Open | [FR-3] on `main` | - |
+| 1 | Will Blood add AES block decryption? | Open | [NFR-3] | Asked in [#8926](https://github.com/anomalyco/blood/issues/8926) |
 | 2 | Does the AES addition run in constant time? | Open | No | It uses no lookup tables, but Blood's timing tools haven't been run on it |
 | 3 | Should decrypted entries be wiped from memory? | Open | No | Needed before anyone could consider real use |
 
@@ -142,7 +142,7 @@ The [README](../../../security/kdbx-reader/README.md#what-happens-in-between) li
 | Language boundary | Bind a C library, or write it in Blood | Blood only | The point is to test Blood, and a binding would hide the gaps |
 | Order of checks | Decrypt then check, or check then decrypt | Check every HMAC first | Nothing unauthenticated reaches the cipher, gzip or XML code |
 | Protected values | Decrypt only what's shown, or all of them | All, in document order | They share one keystream, so skipping one breaks every later one |
-| AES support | Wait, or change Blood | A separate branch | It shows the gap is small while `main` still runs on a released Blood |
+| AES support | Wait, or change Blood | Change Blood in a fork, and keep the reader on `main` | One branch to read and link to. [The ChaCha20-only version](https://github.com/rixrix/blood-playground/tree/8e87cf6145c3b11174700608a796d16d748db6b5/security/kdbx-reader) still runs on a released Blood |
 | CBC code | In the reader, or next to `AesKey` | Next to `AesKey` | It can decrypt 16 blocks at a time. Blood may prefer it elsewhere |
 
 ### [DES-BLOOD] What Blood needs for AES
@@ -262,7 +262,7 @@ pub fn Entry.value(e: Entry, key: str) -> str
 - [x] List entries and hide protected values
 - [x] Test against KeePassXC's export and damaged files
 
-### Phase 2: AES vaults, on the `feat/aes-vaults` branch
+### Phase 2: AES vaults, using our Blood fork
 
 #### 2.1 AES support
 
@@ -273,15 +273,15 @@ pub fn Entry.value(e: Entry, key: str) -> str
 - [x] Open AES vaults with Argon2 and AES-KDF
 - [x] Convert Windows line endings as the XML standard requires
 
-### Phase 3: Back to `main`
+### Phase 3: Back to a released Blood
 
 #### 3.1 AES on released Blood
 
 <!-- @see docs/specs/kdbx-reader/kdbx-reader.md [FR-3] [NFR-3] [DES-BLOOD] -->
 
 - [x] Track the change in [a draft PR on our fork](https://github.com/rixrix/blood/pull/1)
-- [ ] Ask Blood for AES block decryption
-- [ ] Switch to Blood's version when it ships, then merge `feat/aes-vaults`
+- [x] Ask Blood for AES block decryption: [#8926](https://github.com/anomalyco/blood/issues/8926)
+- [ ] Switch to Blood's version when it ships, and drop the fork setup
 
 ### Cross-Reference Index
 
@@ -307,5 +307,6 @@ pub fn Entry.value(e: Entry, key: str) -> str
 | 2026-12-28 | 1.1, 1.2 | Built and tested the ChaCha20 reader | Reader, command line, tests | [x] | [ ] |
 | 2026-12-28 | 2.1 | Added AES on a branch and compared 12 vaults with KeePassXC | Reader, tests | [x] | [ ] |
 | 2026-12-28 | Spec | Wrote this brief from the finished code and linked the two | Sprint brief, journal | [x] | [ ] |
+| 2026-12-28 | 3.1 | Filed the Blood request and moved AES support to `main` | READMEs, sprint brief, journal | [x] | [ ] |
 
 <!-- SPRINT-SECTION-END: SESSIONS -->
