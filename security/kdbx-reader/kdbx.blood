@@ -1,13 +1,17 @@
 /// Read-only KDBX 4 reader. PROTOTYPE on an unaudited pre-alpha crypto library:
 /// open synthetic vaults only.
 ///
-/// Reads KDBX 4.x with the ChaCha20 outer cipher and Argon2d or Argon2id. AES and Twofish vaults
-/// fail with `Error.UnsupportedCipher`. Pure Blood: no FFI, no I/O.
+/// Reads KDBX 4.x with the AES-256 or ChaCha20 outer cipher and Argon2d, Argon2id or AES-KDF.
+/// Twofish vaults fail with `Error.UnsupportedCipher`. Pure Blood: no FFI, no I/O.
 namespace kdbx
 
 const SIG1: u32 = 0x9AA2D903
 const SIG2: u32 = 0xB54BFB67
 const CIPHER_CHACHA20: [u8; 16] = [0xD6, 0x03, 0x8A, 0x2B, 0x8B, 0x6F, 0x4C, 0xB5, 0xA5, 0x24, 0x33, 0x9A, 0x31, 0xDB, 0xB5, 0x9A]
+const CIPHER_AES256: [u8; 16] = [0x31, 0xC1, 0xF2, 0xE6, 0xBF, 0x71, 0x43, 0x50, 0xBE, 0x58, 0x05, 0x21, 0x6A, 0xFC, 0x5A, 0xFF]
+/// AES-KDF as KDBX 4 and as KDBX 3 name it.
+const KDF_AES: [u8; 16] = [0x7C, 0x02, 0xBB, 0x82, 0x79, 0xA7, 0x4A, 0xC0, 0x92, 0x7D, 0x11, 0x4A, 0x00, 0x64, 0x82, 0x38]
+const KDF_AES_OLD: [u8; 16] = [0xC9, 0xD9, 0xF3, 0x9A, 0x62, 0x8A, 0x44, 0x60, 0xBF, 0x74, 0x0D, 0x08, 0xC1, 0x8A, 0x4F, 0xEA]
 const KDF_ARGON2D: [u8; 16] = [0xEF, 0x63, 0x6D, 0xDF, 0x8C, 0x29, 0x44, 0x4B, 0x91, 0xF7, 0xA9, 0xA4, 0x03, 0xE3, 0x0A, 0x0C]
 const KDF_ARGON2ID: [u8; 16] = [0x9E, 0x29, 0x8B, 0x19, 0x56, 0xDB, 0x47, 0x73, 0xB2, 0x3D, 0xFC, 0x3E, 0xC6, 0xF0, 0xA1, 0xE6]
 const MAX_DEPTH: u64 = 256
@@ -38,6 +42,7 @@ pub struct Limits {
     pub max_kdf_mem_kib: u64 = 1_048_576
     pub max_kdf_iterations: u64 = 1_000
     pub max_kdf_lanes: u32 = 64
+    pub max_aes_rounds: u64 = 100_000_000
     pub max_plain_bytes: u64 = 67_108_864
 }
 
@@ -77,6 +82,9 @@ priv struct Header {
     secret: Vec<u8>
     assoc: Vec<u8>
     params: std.crypto.Argon2Params
+    aes_cipher: bool
+    /// AES-KDF rounds, or 0 for Argon2.
+    aes_rounds: u64
 }
 
 /// Reads a `u32` length and that many bytes.
@@ -126,8 +134,9 @@ priv fn read_header(file: [u8], limits: Limits) -> Header fails { Error } {
         }
     }
     let len = r.pos()
-    if !cipher.view_of().eq(CIPHER_CHACHA20) { fail Error.UnsupportedCipher }
-    if seed.len() != 32 || nonce.len() != 12 { fail Error.BadHeader }
+    let aes_cipher = cipher.view_of().eq(CIPHER_AES256)
+    if !aes_cipher && !cipher.view_of().eq(CIPHER_CHACHA20) { fail Error.UnsupportedCipher }
+    if seed.len() != 32 || nonce.len() != (if aes_cipher { 16 } else { 12 }) { fail Error.BadHeader }
     let packed = as_u32(flags)?
     if packed > 1 { fail Error.BadHeader }
 
@@ -142,6 +151,7 @@ priv fn read_header(file: [u8], limits: Limits) -> Header fails { Error } {
     let iterations: u64 = 0
     let lanes: u32 = 0
     let version: u32 = 0
+    let aes_rounds: u64 = 0
     loop {
         let .Some(kind) = d.u8() else { fail Error.Truncated }
         if kind == 0 { break }
@@ -156,6 +166,13 @@ priv fn read_header(file: [u8], limits: Limits) -> Header fails { Error } {
         else if key == "I" { iterations = as_u64(value)? }
         else if key == "P" { lanes = as_u32(value)? }
         else if key == "V" { version = as_u32(value)? }
+        else if key == "R" { aes_rounds = as_u64(value)? }
+    }
+    if uuid.view_of().eq(KDF_AES) || uuid.view_of().eq(KDF_AES_OLD) {
+        if salt.len() != 32 || aes_rounds == 0 { fail Error.BadHeader }
+        if aes_rounds > limits.max_aes_rounds { fail Error.KdfTooCostly }
+        let params = std.crypto.Argon2Params { mem_kib: 0, iterations: 0, parallelism: 0 }
+        return Header { minor, len, gzip: packed == 1, seed, nonce, salt, secret, assoc, params, aes_cipher, aes_rounds }
     }
     let variant = if uuid.view_of().eq(KDF_ARGON2ID) { std.crypto.Argon2Variant.Argon2id }
         else if uuid.view_of().eq(KDF_ARGON2D) { std.crypto.Argon2Variant.Argon2d }
@@ -170,7 +187,7 @@ priv fn read_header(file: [u8], limits: Limits) -> Header fails { Error } {
         parallelism: lanes,
         variant,
     }
-    Header { minor, len, gzip: packed == 1, seed, nonce, salt, secret, assoc, params }
+    Header { minor, len, gzip: packed == 1, seed, nonce, salt, secret, assoc, params, aes_cipher, aes_rounds: 0 }
 }
 
 /// HMAC key for block `index`: SHA-512(index || base). The header uses index `u64.MAX`.
@@ -207,6 +224,43 @@ priv fn read_blocks(body: [u8], base: [u8]) -> std.bytes.Bytes fails { Error } {
         index += 1
     }
     if r.remaining() != 0 { fail Error.BadHeader }
+    out
+}
+
+/// AES-KDF: `rounds` AES-256 encryptions of each half of `key` under `seed`, then SHA-256.
+/// @see docs/specs/kdbx-reader/kdbx-reader.md [FR-3] [DES-DEC]
+priv fn aes_kdf(key: [u8; 32], seed: [u8], rounds: u64) -> [u8; 32] fails { std.crypto.AeadError } {
+    let k = std.crypto.AesKey.new(seed)?
+    defer std.crypto.AesKey.wipe(mut k)
+    let lo: [u8; 16] = [0; 16]
+    let hi: [u8; 16] = [0; 16]
+    for i in 0..16 { lo[i] = key[i]; hi[i] = key[16 + i] }
+    for _ in 0..rounds {
+        k.encrypt_block(mut lo)
+        k.encrypt_block(mut hi)
+    }
+    let both = std.bytes.Bytes.with_capacity(32)
+    defer std.bytes.Bytes.zeroize(mut both)
+    both.push_bytes(lo)
+    both.push_bytes(hi)
+    std.mem.volatile_zero(mut lo)
+    std.mem.volatile_zero(mut hi)
+    std.crypto.sha256(both)
+}
+
+/// AES-256-CBC with PKCS #7 padding. The block HMACs have already covered `data`, so a padding
+/// error tells an attacker nothing.
+/// @see docs/specs/kdbx-reader/kdbx-reader.md [FR-3] [DES-SEC]
+priv fn aes_open(key: [u8; 32], iv: [u8], data: [u8]) -> std.bytes.Bytes fails { Error } {
+    if data.len == 0 || data.len % 16 != 0 { fail Error.BadHeader }
+    let k = try { std.crypto.AesKey.new(key)? } catch { _ => fail Error.BadHeader }
+    defer std.crypto.AesKey.wipe(mut k)
+    let out = std.bytes.Bytes.zeroed(data.len)
+    k.cbc_decrypt_into(iv, data, mut out.slice_mut(0, data.len))
+    let pad = out.view_of()[data.len - 1].to_u64()
+    if pad == 0 || pad > 16 { fail Error.BadHeader }
+    for i in data.len - pad..data.len { if out.view_of()[i].to_u64() != pad { fail Error.BadHeader } }
+    out.truncate_zeroize(data.len - pad)
     out
 }
 
@@ -360,6 +414,17 @@ priv fn is_locked(t: xml.Token, buf: [u8]) -> bool {
     if t.attr(buf, "Protected") is .Some(a) { a.value(buf) == "True" } else { false }
 }
 
+/// Literal CR LF and CR become LF (XML 1.0 §2.11), which `xml.Scanner` leaves to its caller. This
+/// runs before entities are decoded, so an escaped `&#xD;` survives.
+priv fn fold_lines(raw: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(raw.len)
+    for i in 0..raw.len {
+        if raw[i] != '\r' { out.push(raw[i]) }
+        else if i + 1 == raw.len || raw[i + 1] != '\n' { out.push('\n') }
+    }
+    out
+}
+
 /// @see docs/specs/kdbx-reader/kdbx-reader.md [FR-1] [DES-ARCH]
 priv fn read_xml(doc: [u8], mut inner: Inner) -> Vec<Entry> fails { Error } {
     let s = xml.Scanner.with_options(xml.Options { max_token_bytes: doc.len + 1 })
@@ -382,8 +447,8 @@ priv fn read_xml(doc: [u8], mut inner: Inner) -> Vec<Entry> fails { Error } {
                         w.end(name, mut inner)?
                     },
                     .EndTag => w.end(name_of(t, buf)?, mut inner)?,
-                    .Text => w.text.push(xml.decode(t.content(buf))),
-                    .Cdata => w.text.push(std.text.from_utf8_lossy(t.content(buf))),
+                    .Text => w.text.push(xml.decode(fold_lines(t.content(buf)))),
+                    .Cdata => w.text.push(std.text.from_utf8_lossy(fold_lines(t.content(buf)))),
                     .Comment | .Pi => {},
                     .Declaration => fail Error.BadXml,
                 }
@@ -416,7 +481,11 @@ pub fn open_with(file: [u8], password: [u8], limits: Limits) -> Vault fails { Er
     defer std.mem.volatile_zero(mut composite)
     let derived: [u8; 32] = [0; 32]
     defer std.mem.volatile_zero(mut derived)
-    try { std.crypto.argon2_into(composite, h.salt, h.secret, h.assoc, h.params, mut derived)? } catch { _ => fail Error.UnsupportedKdf }
+    if h.aes_rounds > 0 {
+        derived = try { aes_kdf(composite, h.salt, h.aes_rounds)? } catch { _ => fail Error.BadHeader }
+    } else {
+        try { std.crypto.argon2_into(composite, h.salt, h.secret, h.assoc, h.params, mut derived)? } catch { _ => fail Error.UnsupportedKdf }
+    }
 
     let mix = std.bytes.Bytes.with_capacity(65)
     defer std.bytes.Bytes.zeroize(mut mix)
@@ -432,9 +501,11 @@ pub fn open_with(file: [u8], password: [u8], limits: Limits) -> Vault fails { Er
     if !std.crypto.hmac_sha256_verify(head_key, header, tag) { fail Error.WrongKey }
 
     let sealed = read_blocks(file[h.len + 64..file.len], base)?
-    let opened = std.bytes.Bytes.with_capacity(sealed.len())
+    let opened = if h.aes_cipher { aes_open(enc, h.nonce, sealed)? } else { std.bytes.Bytes.with_capacity(sealed.len()) }
     defer std.bytes.Bytes.zeroize(mut opened)
-    try { std.crypto.chacha20_xor(enc, 0, h.nonce, sealed, mut opened)? } catch { _ => fail Error.BadHeader }
+    if !h.aes_cipher {
+        try { std.crypto.chacha20_xor(enc, 0, h.nonce, sealed, mut opened)? } catch { _ => fail Error.BadHeader }
+    }
     let plain = if h.gzip { gunzip(opened, limits.max_plain_bytes)? } else { opened.view_of().to_vec() }
     defer std.Vec.zeroize(mut plain)
     let (inner, at) = read_inner(plain)?

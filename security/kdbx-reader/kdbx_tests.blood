@@ -146,11 +146,81 @@ test "caps the unpacked size" {
 
 test "names what it cannot read" {
     provide { std.sys.Host } {
-        assert refusal(load("kdbx4-keepassxc-argon2id.kdbx")?, PASSWORD) == .Some(Error.UnsupportedCipher)
         assert refusal(load("kdbx4-keepassxc-twofish.kdbx")?, PASSWORD) == .Some(Error.UnsupportedCipher)
-        assert refusal(load("kdbx4-aes.kdbx")?, PASSWORD) == .Some(Error.UnsupportedCipher)
-        assert refusal(load("keepassxc-sample.kdbx")?, "keepassxc-sample") == .Some(Error.UnsupportedCipher)
         assert refusal(load("kdbx31-minimal.kdbx")?, PASSWORD) == .Some(Error.UnsupportedVersion)
         assert refusal("not a vault", PASSWORD) == .Some(Error.NotKdbx)
     }
+}
+
+test "opens an AES vault with Argon2id" {
+    provide { std.sys.Host } {
+        let v = open(load("kdbx4-keepassxc-argon2id.kdbx")?, PASSWORD)?
+        assert v.entries.len() == 4
+        assert v.entries[2].value("Title") == "KeePassXC Fixture Entry"
+        assert v.entries[2].value("Password") == "synthetic-cli-entry"
+        assert v.entries[3].group == "Root/Work"
+        assert v.entries[3].value("Password") == "corpus-argon2id-work"
+    }
+}
+
+test "opens an AES vault with AES-KDF" {
+    provide { std.sys.Host } {
+        let v = open(load("kdbx4-aes.kdbx")?, PASSWORD)?
+        assert v.entries.len() == 3
+        assert v.entries[0].value("Title") == "Plain Login"
+        assert v.entries[1].value("Title") == "Second Login"
+        assert v.entries[2].value("Title") == "Team Wiki"
+    }
+}
+
+test "opens a vault made with KeePassXC" {
+    provide { std.sys.Host } {
+        let v = open(load("keepassxc-sample.kdbx")?, "keepassxc-sample")?
+        assert v.minor == 1
+        assert v.entries.len() == 3
+        assert v.entries[0].group == "Root/Email"
+        assert v.entries[0].value("UserName") == "robin"
+        assert v.entries[0].value("Password") == "made-up-mail-2"
+        assert v.entries[0].history == 1
+        assert v.entries[1].value("Password") == "made-up-books"
+        assert v.entries[1].value("Notes") == "Free delivery over 20"
+        assert v.entries[2].value("Password") == "made-up-build"
+    }
+}
+
+test "refuses a changed AES vault" {
+    provide { std.sys.Host } {
+        let file = load("kdbx4-keepassxc-argon2id.kdbx")?
+        assert refusal(file, "ov-fixture-passwore") == .Some(Error.WrongKey)
+        let n = header_len(file)
+        for at in [n + 64, n + 64 + 36, file.len() - 5] {
+            let c = file.clone()
+            c[at] = c[at] ^ 1
+            assert refusal(c, PASSWORD) == .Some(Error.BlockHmacMismatch)
+        }
+    }
+}
+
+test "caps AES-KDF rounds before doing them" {
+    provide { std.sys.Host } {
+        let file = load("kdbx4-aes.kdbx")?
+        let at = kdf_value(file, 'R')
+        for i in 0..8 { file[at + i] = 0xFF }
+        rehash(mut file)
+        assert refusal(file, PASSWORD) == .Some(Error.KdfTooCostly)
+        for i in 0..8 { file[at + i] = 0 }
+        rehash(mut file)
+        assert refusal(file, PASSWORD) == .Some(Error.BadHeader)
+    }
+}
+
+test "reads Unicode and folds literal line endings" {
+    provide { std.sys.Host } {
+        let v = open(load("kdbx4-unicode.kdbx")?, PASSWORD)?
+        assert v.entries.len() == 7
+        assert v.entries[0].value("UserName") == "  padded user  "
+        assert v.entries[0].value("Notes") == "windows\nline endings\nand a tab\there\n\ntrailing blank line\n"
+        assert v.entries[1].value("UserName") == "user🙂@example.test"
+    }
+    assert xml.decode(fold_lines("a\r\nb\rc&#xD;\nd\r")) == "a\nb\nc\r\nd\n"
 }
