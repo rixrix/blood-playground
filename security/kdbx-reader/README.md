@@ -4,6 +4,8 @@ Opens an encrypted password vault and lists what's inside, in about 500 lines of
 
 KDBX is the file format used by KeePass and compatible password managers. It makes a good test for a young language: one small file needs key derivation, HMAC, a cipher, gzip, binary parsing and XML, and a single wrong byte anywhere means nothing opens.
 
+The [sprint spec](../../docs/specs/kdbx-reader/kdbx-reader.md) has the requirements, design decisions and open questions.
+
 Written for Blood 0.0.25. **Test vaults only:** Blood is pre-alpha, its cryptography is unaudited, and this reader doesn't wipe decrypted entries from memory.
 
 ## What goes in

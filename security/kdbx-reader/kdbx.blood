@@ -96,6 +96,7 @@ priv fn as_u64(v: [u8]) -> u64 fails { Error } {
     std.bytes.load_u64_le(v, 0)
 }
 
+/// @see docs/specs/kdbx-reader/kdbx-reader.md [FR-2] [FR-4] [NFR-2] [DES-ARCH]
 priv fn read_header(file: [u8], limits: Limits) -> Header fails { Error } {
     let r = std.bytes.Reader.new(file)
     let .Some(s1) = r.u32_le() else { fail Error.NotKdbx }
@@ -182,6 +183,7 @@ priv fn block_key(base: [u8], index: u64) -> [u8; 64] {
 }
 
 /// Checks and joins the HMAC-protected blocks that follow the header.
+/// @see docs/specs/kdbx-reader/kdbx-reader.md [FR-4] [NFR-2] [DES-SEC]
 priv fn read_blocks(body: [u8], base: [u8]) -> std.bytes.Bytes fails { Error } {
     let r = std.bytes.Reader.new(body)
     let out = std.bytes.Bytes.with_capacity(body.len)
@@ -225,6 +227,7 @@ priv struct Inner {
     pos: u64
 }
 
+/// @see docs/specs/kdbx-reader/kdbx-reader.md [FR-1] [DES-DEC]
 priv fn Inner.open(mut s: Inner, data: [u8]) -> str fails { Error } {
     let skip = s.pos % 64
     let block = s.pos / 64
@@ -357,6 +360,7 @@ priv fn is_locked(t: xml.Token, buf: [u8]) -> bool {
     if t.attr(buf, "Protected") is .Some(a) { a.value(buf) == "True" } else { false }
 }
 
+/// @see docs/specs/kdbx-reader/kdbx-reader.md [FR-1] [DES-ARCH]
 priv fn read_xml(doc: [u8], mut inner: Inner) -> Vec<Entry> fails { Error } {
     let s = xml.Scanner.with_options(xml.Options { max_token_bytes: doc.len + 1 })
     s.push(doc)
@@ -397,6 +401,7 @@ pub fn open(file: [u8], password: [u8]) -> Vault fails { Error } {
 }
 
 /// Opens a KDBX 4 vault from its bytes with a password.
+/// @see docs/specs/kdbx-reader/kdbx-reader.md [FR-1] [FR-4] [DES-API]
 pub fn open_with(file: [u8], password: [u8], limits: Limits) -> Vault fails { Error } {
     let h = read_header(file, limits)?
     if file.len - h.len < 64 { fail Error.Truncated }

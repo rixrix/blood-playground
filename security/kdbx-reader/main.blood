@@ -2,6 +2,7 @@ namespace kdbx
 
 /// `kdbx FILE`: lists a vault. The password comes from standard input, and protected values
 /// stay hidden.
+/// @see docs/specs/kdbx-reader/kdbx-reader.md [FR-5] [DES-OVR]
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
     if args.len() != 1 {
