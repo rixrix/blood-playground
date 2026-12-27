@@ -8,7 +8,7 @@ The [sprint spec](../../docs/specs/kdbx-reader/kdbx-reader.md) has the requireme
 
 Written for Blood 0.0.25. **Test vaults only:** Blood is pre-alpha, its cryptography is unaudited, and this reader doesn't wipe decrypted entries from memory.
 
-> **This branch adds AES vaults.** It needs `AesKey`, a small addition to Blood's standard library that isn't in any release. [What AES needs from Blood](#what-aes-needs-from-blood) explains it. The `main` branch runs on released Blood.
+> **It needs a small change to Blood.** AES vaults use `AesKey`, which isn't in any Blood release yet ([requested here](https://github.com/anomalyco/blood/issues/8926)). [Run it](#run-it) has the setup. To try a released Blood instead, use [the ChaCha20-only version](https://github.com/rixrix/blood-playground/tree/8e87cf6145c3b11174700608a796d16d748db6b5/security/kdbx-reader).
 
 ## What goes in
 
@@ -74,7 +74,7 @@ There are two sets, both with made-up data. Their passwords are public on purpos
 
 The password for all of them is `ov-fixture-password`.
 
-| File in `fixtures/` | Cipher | Key derivation | Result on this branch |
+| File in `fixtures/` | Cipher | Key derivation | Result |
 |---|---|---|---|
 | `kdbx4-keepassxc-chacha20.kdbx` | ChaCha20 | Argon2id | Opens |
 | `kdbx4-aes.kdbx` | AES-256 | AES-KDF | Opens |
@@ -89,7 +89,7 @@ The output above is from the first one.
 
 [KeePassXC](https://keepassxc.org) is a separate password manager that uses the same format.
 
-| File | Password | Cipher | Key derivation | Result on this branch |
+| File | Password | Cipher | Key derivation | Result |
 |---|---|---|---|---|
 | `Format400.kdbx` | `t` | ChaCha20 | Argon2d | Opens |
 | `keepassxc-sample.kdbx` | `keepassxc-sample` | AES-256 | AES-KDF | Opens |
@@ -148,16 +148,16 @@ The password is still encrypted here. All protected values share one ChaCha20 st
 
 ## What AES needs from Blood
 
-AES is the default cipher in KeePass and KeePassXC, so without it most real vaults stay closed. `keepassxc-sample.kdbx` was made with KeePassXC 2.8.0. This is the same file on both branches.
+AES is the default cipher in KeePass and KeePassXC, so without it most real vaults stay closed. `keepassxc-sample.kdbx` was made with KeePassXC 2.8.0. This is the same file, before and after the change.
 
-`main`, on released Blood:
+[The ChaCha20-only version](https://github.com/rixrix/blood-playground/tree/8e87cf6145c3b11174700608a796d16d748db6b5/security/kdbx-reader), on released Blood:
 
 ```text
 $ echo keepassxc-sample | blood run -- fixtures/keepassxc-sample.kdbx
 kdbx: cannot open the vault: Error.UnsupportedCipher
 ```
 
-This branch:
+This version, with `AesKey`:
 
 ```text
 $ echo keepassxc-sample | blood run -- fixtures/keepassxc-sample.kdbx
@@ -200,7 +200,7 @@ for _ in 0..rounds {
 k.cbc_decrypt_into(iv, data, mut out.slice_mut(0, data.len))
 ```
 
-[See everything that changed in the reader](https://github.com/rixrix/blood-playground/compare/main...feat/aes-vaults), or [the addition to Blood itself](https://github.com/rixrix/blood/tree/feat/crypto-aes-key/std/crypto) (`aes_key.blood` and its tests).
+[See everything that changed in the reader](https://github.com/rixrix/blood-playground/pull/1/files), or [the addition to Blood itself](https://github.com/rixrix/blood/pull/1/files) (`aes_key.blood` and its tests).
 
 ## Run it
 
