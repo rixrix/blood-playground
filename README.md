@@ -30,11 +30,34 @@ Each sample is a separate Blood package. Follow its README, which covers any ext
 
 1. Create it in the folder for its topic, or start a new topic: `blood new cli/my-sample`.
 2. Write a short README: what it shows, how to run it, the Blood version you used, and what doesn't work.
-3. Run `blood check`, `blood lint` and `blood test` in its folder.
+3. Run `scripts/check.sh`. It finds the new sample by its `package.blood`.
 4. If it's more than a quick experiment, add a short AgenticFlowX sprint spec in `docs/specs/my-sample/` and link it from [`docs/`](docs/).
 5. Add a row to the table above.
 
-Use made-up data only. If a sample needs a change to Blood itself, say so in its README and the table above, with the setup steps.
+Use made-up data only. If a sample needs a change to Blood itself, say so in its README and the table above, with the setup steps. Then put the name of its standard library folder under `~/.cache` in a `.std-store` file, as `kdbx-reader` does, so the checks can find it.
+
+## Checks and commits
+
+Install [rumdl](https://github.com/rvben/rumdl) for Markdown, then turn on the Git hooks once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+| When | What runs |
+|---|---|
+| Commit | `scripts/check.sh --quick`: formatting, Markdown, `blood check` and `blood lint` |
+| Commit message | `scripts/commit-title.sh`: the title rules below |
+| Push | `scripts/check.sh`: all of the above, plus every sample's tests |
+
+`scripts/check.sh --fix` corrects formatting. Blood has no formatter yet, so its source files are only checked for trailing spaces, tabs and line endings.
+
+Commits are a single [Conventional Commits](https://www.conventionalcommits.org) title of up to 72 characters, with no body or trailers:
+
+```text
+feat(kdbx-reader): open key files
+docs: explain the setup
+```
 
 ## License
 

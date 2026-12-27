@@ -1,0 +1,8 @@
+[global]
+# Prose uses soft wrapping. Tables and URLs can span a full line.
+disable = ["MD013"]
+exclude = [".blood"]
+
+[per-file-ignores]
+# Written by `blood new`, without a heading.
+"**/AGENTS.md" = ["MD041"]
