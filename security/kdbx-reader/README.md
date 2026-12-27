@@ -8,6 +8,8 @@ The [sprint spec](../../docs/specs/kdbx-reader/kdbx-reader.md) has the requireme
 
 Written for Blood 0.0.25. **Test vaults only:** Blood is pre-alpha, its cryptography is unaudited, and this reader doesn't wipe decrypted entries from memory.
 
+> **This branch adds AES vaults.** It needs `AesKey`, a small addition to Blood's standard library that isn't in any release. [What AES needs from Blood](#what-aes-needs-from-blood) explains it. The `main` branch runs on released Blood.
+
 ## What goes in
 
 `fixtures/kdbx4-keepassxc-chacha20.kdbx` is a 2,550-byte vault holding made-up logins. From outside, only the header is readable:
@@ -75,8 +77,9 @@ The password for all of them is `ov-fixture-password`.
 | File in `fixtures/` | Cipher | Key derivation | Result on this branch |
 |---|---|---|---|
 | `kdbx4-keepassxc-chacha20.kdbx` | ChaCha20 | Argon2id | Opens |
-| `kdbx4-aes.kdbx` | AES-256 | AES-KDF | `Error.UnsupportedCipher` |
-| `kdbx4-keepassxc-argon2id.kdbx` | AES-256 | Argon2id | `Error.UnsupportedCipher` |
+| `kdbx4-aes.kdbx` | AES-256 | AES-KDF | Opens |
+| `kdbx4-keepassxc-argon2id.kdbx` | AES-256 | Argon2id | Opens |
+| `kdbx4-unicode.kdbx`, with emoji, Arabic and Hebrew | AES-256 | AES-KDF | Opens |
 | `kdbx4-keepassxc-twofish.kdbx` | Twofish | Argon2id | `Error.UnsupportedCipher` |
 | `kdbx31-minimal.kdbx`, in the older KDBX 3.1 format | AES-256 | AES-KDF | `Error.UnsupportedVersion` |
 
@@ -89,16 +92,9 @@ The output above is from the first one.
 | File | Password | Cipher | Key derivation | Result on this branch |
 |---|---|---|---|---|
 | `Format400.kdbx` | `t` | ChaCha20 | Argon2d | Opens |
-| `keepassxc-sample.kdbx` | `keepassxc-sample` | AES-256 | AES-KDF | `Error.UnsupportedCipher` |
+| `keepassxc-sample.kdbx` | `keepassxc-sample` | AES-256 | AES-KDF | Opens |
 
-`keepassxc-sample.kdbx` is in `fixtures/`. It was made for this sample with KeePassXC 2.8.0's command line:
-
-```text
-$ echo keepassxc-sample | blood run -- fixtures/keepassxc-sample.kdbx
-kdbx: cannot open the vault: Error.UnsupportedCipher
-```
-
-It needs AES, which released Blood can't do yet. [See it open on the AES branch](https://github.com/rixrix/blood-playground/tree/feat/aes-vaults/security/kdbx-reader#what-aes-needs-from-blood).
+`keepassxc-sample.kdbx` is in `fixtures/`. It was made for this sample with KeePassXC 2.8.0's command line, and [its output is below](#what-aes-needs-from-blood).
 
 `Format400.kdbx` is one of [KeePassXC's own test files](https://github.com/keepassxreboot/keepassxc/tree/2.7.9/tests/data), and the original KeePass wrote it. It isn't copied here because that project uses a different license, so download it first:
 
@@ -121,10 +117,10 @@ Its author named everything `Format400`, including the password and a custom fie
 |---|---|---|
 | 1 | Read the header | `std.bytes.Reader` |
 | 2 | Check the header's hash | `std.crypto.sha256`, `ct_eq` |
-| 3 | Turn the password into a key | `std.crypto.argon2_into` |
+| 3 | Turn the password into a key | `std.crypto.argon2_into` or `AesKey.encrypt_block` |
 | 4 | Check the header's HMAC, which is where a wrong password shows up | `std.crypto.hmac_sha256_verify` |
 | 5 | Check the HMAC on every data block, before decrypting any of it | `std.crypto.HmacSha256` |
-| 6 | Decrypt | `std.crypto.chacha20_xor` |
+| 6 | Decrypt | `std.crypto.chacha20_xor` or `AesKey.cbc_decrypt_into` |
 | 7 | Unpack | `std.compress.gzip.Decoder` |
 | 8 | Read the entries | `xml.Scanner` |
 | 9 | Decrypt each protected value a second time | `std.crypto.sha512`, `chacha20_xor` |
@@ -150,11 +146,78 @@ After step 7 the vault is XML. This is the third entry above, shortened:
 
 The password is still encrypted here. All protected values share one ChaCha20 stream in document order, so step 9 has to decrypt every one, even in old versions it doesn't show. Miss one and every later password comes out as garbage.
 
+## What AES needs from Blood
+
+AES is the default cipher in KeePass and KeePassXC, so without it most real vaults stay closed. `keepassxc-sample.kdbx` was made with KeePassXC 2.8.0. This is the same file on both branches.
+
+`main`, on released Blood:
+
+```text
+$ echo keepassxc-sample | blood run -- fixtures/keepassxc-sample.kdbx
+kdbx: cannot open the vault: Error.UnsupportedCipher
+```
+
+This branch:
+
+```text
+$ echo keepassxc-sample | blood run -- fixtures/keepassxc-sample.kdbx
+KDBX 4.1, 3 entries
+
+Root/Email/Personal mail  (1 older)
+  Password: ********
+  URL: https://mail.example.test
+  UserName: robin
+
+Root/Shopping/Book shop  (0 older)
+  Notes: Free delivery over 20
+  Password: ********
+  URL: https://books.example.test
+  UserName: robin.reads
+
+Root/Work/Build server  (0 older)
+  Password: ********
+  URL: https://build.example.test
+  UserName: ci-robin
+```
+
+The reader needs two operations that `std.crypto` doesn't offer publicly:
+
+| Operation | Used for | In Blood |
+|---|---|---|
+| Decrypt AES-256 blocks (CBC mode) | Opening the vault's contents | Missing. The only AES in `std` is AES-GCM, which needs just the encrypting direction |
+| Encrypt single AES-256 blocks | The older AES-KDF key derivation: 1,000,000 rounds in this vault | Requested in [#5126](https://github.com/anomalyco/blood/issues/5126), drafted in [#1271](https://github.com/anomalyco/blood/pull/1271) |
+
+With `AesKey`, using them is short. From [`kdbx.blood`](kdbx.blood):
+
+```blood
+// Key derivation: the same two blocks, a million times or more
+for _ in 0..rounds {
+    k.encrypt_block(mut lo)
+    k.encrypt_block(mut hi)
+}
+
+// Contents: AES-256-CBC
+k.cbc_decrypt_into(iv, data, mut out.slice_mut(0, data.len))
+```
+
+[See everything that changed in the reader](https://github.com/rixrix/blood-playground/compare/main...feat/aes-vaults), or [the addition to Blood itself](https://github.com/rixrix/blood/tree/feat/crypto-aes-key/std/crypto) (`aes_key.blood` and its tests).
+
 ## Run it
+
+Build the changed standard library once, which takes a few minutes, then point Blood at it:
+
+```sh
+git clone --depth 1 --branch feat/crypto-aes-key https://github.com/rixrix/blood.git ~/blood-aes
+mkdir -p ~/.cache/blood-aes-std
+(cd ~/blood-aes && blood build --std-store ~/.cache/blood-aes-std)
+export BLOOD_STD_STORE=~/.cache/blood-aes-std
+```
+
+Then, from this folder:
 
 ```sh
 blood test --release
-echo ov-fixture-password | blood run -- fixtures/kdbx4-keepassxc-chacha20.kdbx
+echo keepassxc-sample | blood run -- fixtures/keepassxc-sample.kdbx
 ```
 
 ## When it can't open a file
@@ -167,23 +230,21 @@ A file can also ask for a huge amount of memory or key-derivation work before it
 
 | | Works | Refused |
 |---|---|---|
-| Format | KDBX 4.0 (4.1 is accepted but untested on this branch) | KDBX 3.x |
-| Cipher | ChaCha20 | AES-256, Twofish |
-| Key derivation | Argon2id, Argon2d | AES-KDF |
+| Format | KDBX 4.0, 4.1 | KDBX 3.x |
+| Cipher | AES-256, ChaCha20 | Twofish |
+| Key derivation | Argon2id, Argon2d, AES-KDF | |
 
-AES is refused because Blood has no public AES block cipher. The [`feat/aes-vaults` branch](https://github.com/rixrix/blood-playground/tree/feat/aes-vaults/security/kdbx-reader) shows it working with a small addition to Blood.
-
-Not supported: key files, attachments and writing. Windows line endings in notes are kept as they are, where the XML standard says to convert them.
+Not supported: key files, attachments and writing.
 
 ## How it was checked
 
-- Both vaults that open were compared with KeePassXC's own export, and every field matched.
-- The 8 tests also cover wrong passwords, changed bytes, truncated files and the work limits.
+- Twelve vaults were compared with KeePassXC's own export: ten AES and two ChaCha20, with 50 entries and 292 fields. Every field matched. They are the six above that open, plus six more from OxideVault.
+- The 14 tests also cover wrong passwords, changed bytes, truncated files and the work limits.
 
 To compare one yourself with [KeePassXC](https://keepassxc.org) installed:
 
 ```sh
-echo ov-fixture-password | keepassxc-cli export -q -f xml fixtures/kdbx4-keepassxc-chacha20.kdbx
+echo keepassxc-sample | keepassxc-cli export -q -f xml fixtures/keepassxc-sample.kdbx
 ```
 
 Nobody has independently reviewed this code.
